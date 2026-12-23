@@ -1,0 +1,150 @@
+<mujoco model="Rigid arm with two releasable bases">
+  <!-- Lengths in metres. XML angles in degrees, runtime hinge angle in radians. -->
+  <compiler meshdir="assets" angle="degree" inertiafromgeom="true" inertiagrouprange="3 3"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+  <statistic center="0.25 0 0.37" extent="1.1"/>
+  <visual>
+    <global azimuth="110" elevation="-23"/>
+  </visual>
+
+  <default>
+    <default class="visual">
+      <geom type="mesh" group="2" contype="0" conaffinity="0" material="arm_ceramic"/>
+    </default>
+    <default class="collision">
+      <geom group="3" rgba="0 0 0 0" type="box"/>
+    </default>
+    <motor ctrllimited="true" ctrlrange="-1 1"/>
+    <joint limited="true"/>
+    <site size="0.006" rgba="0 0 0 0"/>
+  </default>
+
+  <asset>
+    <material name="arm_ceramic" rgba="0.85 0.89 0.94 1" specular="0.45" shininess="0.4"/>
+    <material name="arm_graphite" rgba="0.14 0.18 0.24 1" specular="0.48" shininess="0.5"/>
+    <material name="arm_steel" rgba="0.47 0.55 0.64 1" specular="0.9" shininess="0.6"/>
+    <material name="arm_orange" rgba="1 0.32 0.045 1" specular="0.3"/>
+    <texture name="arm_tiles" type="2d" builtin="checker" width="512" height="512"
+             rgb1="0.20 0.24 0.30" rgb2="0.23 0.27 0.33"/>
+    <material name="arm_ground" texture="arm_tiles" texrepeat="4 4" texuniform="true" reflectance="0.08"/>
+    <texture type="skybox" builtin="gradient" rgb1="0.23 0.32 0.45" rgb2="0.06 0.09 0.14"
+             width="512" height="512"/>
+    <mesh name="arm_flange" file="flange.obj"/>
+    <mesh name="arm_mount" file="mount.obj"/>
+    <mesh name="arm_base_band" file="base_band.obj"/>
+    <mesh name="arm_ball" file="ball.obj"/>
+    <mesh name="arm_beam" file="beam.obj"/>
+    <mesh name="arm_beam_fittings" file="beam_fittings.obj"/>
+    <mesh name="arm_beam_trim" file="beam_trim.obj"/>
+    <mesh name="arm_fork" file="fork.obj"/>
+    <mesh name="arm_tongue" file="tongue.obj"/>
+    <mesh name="arm_hub" file="hub.obj"/>
+    <mesh name="arm_hub_trim" file="hub_trim.obj"/>
+    <mesh name="arm_hub_bolts" file="hub_bolts.obj"/>
+  </asset>
+
+  <worldbody>
+    <light pos="-0.5 -0.8 1.6" dir="0.4 0.5 -1" directional="true"/>
+    <geom name="floor" type="plane" size="0 0 0.05" rgba="0.25 0.30 0.37 1"/>
+
+    <!-- Six unactuated degrees of freedom let the entire seven-axis arm move. -->
+    <body name="floating_frame">
+      <freejoint name="root"/>
+      <site name="face_a" rgba="0 0 0 0"/>
+      <body name="arm_base" pos="0 0 0.120" gravcomp="1">
+        <geom class="visual" mesh="arm_flange"/>
+        <geom class="visual" mesh="arm_mount" material="arm_graphite"/>
+        <geom class="visual" mesh="arm_base_band" material="arm_orange"/>
+        <geom class="visual" mesh="arm_ball" material="arm_steel"/>
+        <geom class="collision" type="cylinder" size="0.078 0.012" pos="0 0 -0.108" mass="0.18"/>
+        <geom class="collision" type="cylinder" size="0.049 0.025" pos="0 0 -0.071" mass="0.14"/>
+        <geom class="collision" type="sphere" size="0.047" mass="0.18"/>
+        <site name="arm_base_center"/>
+
+        <!-- Each link frame points along +Z toward the next joint.
+             Gravity compensation holds a resting pose with zero motor commands. -->
+        <body name="arm_link1" gravcomp="1">
+          <joint name="arm_shoulder" type="ball" range="0 85" damping="4" armature="0.04"/>
+          <geom class="visual" mesh="arm_beam"/>
+          <geom class="visual" mesh="arm_beam_fittings" material="arm_graphite"/>
+          <geom class="visual" mesh="arm_beam_trim" material="arm_orange"/>
+          <geom class="visual" mesh="arm_fork" pos="0 0 0.390" material="arm_graphite"/>
+          <geom class="collision" size="0.045 0.040 0.1265" pos="0 0 0.1805" mass="0.85"/>
+          <geom class="collision" type="cylinder" size="0.044 0.0125" pos="0 0 0.0415" mass="0.12"/>
+          <geom class="collision" size="0.041 0.048 0.025" pos="0 0 0.332" mass="0.08"/>
+          <geom class="collision" type="cylinder" size="0.051 0.059" pos="0 0 0.390"
+                euler="90 0 0" mass="0.32"/>
+
+          <!-- The initial bend is 65 degrees. At zero elbow angle the links are straight. -->
+          <body name="arm_link2" pos="0 0 0.390" euler="0 65 0" gravcomp="1">
+            <joint name="arm_elbow" type="hinge" axis="0 1 0" ref="65" range="-110 110"
+                   damping="2" armature="0.02"/>
+            <site name="arm_elbow_center"/>
+            <geom class="visual" mesh="arm_tongue" euler="0 180 0" material="arm_graphite"/>
+            <geom class="visual" mesh="arm_hub" material="arm_steel"/>
+            <geom class="visual" mesh="arm_hub_trim" material="arm_orange"/>
+            <geom class="visual" mesh="arm_hub_bolts" material="arm_graphite"/>
+            <geom class="visual" mesh="arm_beam" pos="0 0 0.390" euler="0 180 0"/>
+            <geom class="visual" mesh="arm_beam_fittings" pos="0 0 0.390" euler="0 180 0" material="arm_graphite"/>
+            <geom class="visual" mesh="arm_beam_trim" pos="0 0 0.390" euler="0 180 0" material="arm_orange"/>
+            <geom class="collision" size="0.040 0.020 0.0415" pos="0 0 0.0415" mass="0.15"/>
+            <geom class="collision" size="0.045 0.040 0.1265" pos="0 0 0.2095" mass="0.85"/>
+            <geom class="collision" type="cylinder" size="0.044 0.0125" pos="0 0 0.3485" mass="0.12"/>
+
+            <body name="arm_tool_base" pos="0 0 0.390" gravcomp="1">
+              <joint name="arm_wrist" type="ball" range="0 85" damping="0.3" armature="0.005"/>
+              <geom class="visual" mesh="arm_flange" euler="0 180 0"/>
+              <geom class="visual" mesh="arm_mount" euler="0 180 0" material="arm_graphite"/>
+              <geom class="visual" mesh="arm_base_band" euler="0 180 0" material="arm_orange"/>
+              <geom class="visual" mesh="arm_ball" material="arm_steel"/>
+              <geom class="collision" type="cylinder" size="0.078 0.012" pos="0 0 0.108" mass="0.18"/>
+              <geom class="collision" type="cylinder" size="0.049 0.025" pos="0 0 0.071" mass="0.14"/>
+              <geom class="collision" type="sphere" size="0.047" mass="0.18"/>
+              <site name="arm_wrist_center"/>
+              <site name="arm_tool" pos="0 0 0.120"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- Place each anchor before engaging its weld. The second flange faces
+         the opposite way in its local frame, so its target is flipped. -->
+    <body name="anchor_a" mocap="true">
+      <site name="target_a" rgba="0 0 0 0"/>
+    </body>
+    <body name="anchor_b" mocap="true" pos="0.5013743356 0 0">
+      <site name="target_b" quat="0 0 1 0" rgba="0 0 0 0"/>
+    </body>
+  </worldbody>
+
+  <!-- The socket intentionally overlaps its ball. -->
+  <contact>
+    <exclude body1="arm_base" body2="arm_link1"/>
+  </contact>
+
+  <!-- Ball motors apply local X/Y/Z torques. Gear magnitude is peak torque in Nm. -->
+  <actuator>
+    <motor name="arm_shoulder_roll"  joint="arm_shoulder" gear="32 0 0 0 0 0"/>
+    <motor name="arm_shoulder_pitch" joint="arm_shoulder" gear="0 32 0 0 0 0"/>
+    <motor name="arm_shoulder_yaw"   joint="arm_shoulder" gear="0 0 32 0 0 0"/>
+    <motor name="arm_elbow_pitch"    joint="arm_elbow"    gear="18"/>
+    <motor name="arm_wrist_roll"     joint="arm_wrist"    gear="5 0 0 0 0 0"/>
+    <motor name="arm_wrist_pitch"    joint="arm_wrist"    gear="0 5 0 0 0 0"/>
+    <motor name="arm_wrist_yaw"      joint="arm_wrist"    gear="0 0 5 0 0 0"/>
+  </actuator>
+
+  <equality>
+    <weld name="hold_a" site1="face_a" site2="target_a" active="true"/>
+    <weld name="hold_b" site1="arm_tool" site2="target_b" active="false"/>
+  </equality>
+
+  <!-- Static handoff pose. Both mounting faces lie flat on the floor.
+       The shoulder, elbow and wrist pitch angles are 40, 100 and 40 degrees. -->
+  <keyframe>
+    <key name="both_down" qpos="0 0 0  1 0 0 0
+                               0.9396926208 0 0.3420201433 0
+                               1.745329252
+                               0.9396926208 0 0.3420201433 0"/>
+  </keyframe>
+</mujoco>
