@@ -1,4 +1,4 @@
-<mujoco model="Rigid arm with two releasable bases">
+<mujoco model="slinky-arm">
   <!-- Lengths in metres. XML angles in degrees, runtime hinge angle in radians. -->
   <compiler meshdir="assets" angle="degree" inertiafromgeom="true" inertiagrouprange="3 3"/>
   <option timestep="0.002" integrator="implicitfast"/>
@@ -24,9 +24,6 @@
     <material name="arm_graphite" rgba="0.14 0.18 0.24 1" specular="0.48" shininess="0.5"/>
     <material name="arm_steel" rgba="0.47 0.55 0.64 1" specular="0.9" shininess="0.6"/>
     <material name="arm_orange" rgba="1 0.32 0.045 1" specular="0.3"/>
-    <texture name="arm_tiles" type="2d" builtin="checker" width="512" height="512"
-             rgb1="0.20 0.24 0.30" rgb2="0.23 0.27 0.33"/>
-    <material name="arm_ground" texture="arm_tiles" texrepeat="4 4" texuniform="true" reflectance="0.08"/>
     <texture type="skybox" builtin="gradient" rgb1="0.23 0.32 0.45" rgb2="0.06 0.09 0.14"
              width="512" height="512"/>
     <mesh name="arm_flange" file="flange.obj"/>
@@ -45,7 +42,6 @@
 
   <worldbody>
     <light pos="-0.5 -0.8 1.6" dir="0.4 0.5 -1" directional="true"/>
-    <geom name="floor" type="plane" size="0 0 0.05" rgba="0.25 0.30 0.37 1"/>
 
     <!-- Six unactuated degrees of freedom let the entire seven-axis arm move. -->
     <body name="floating_frame">
@@ -139,7 +135,7 @@
     <weld name="hold_b" site1="arm_tool" site2="target_b" active="false"/>
   </equality>
 
-  <!-- Static handoff pose. Both mounting faces lie flat on the floor.
+  <!-- Static handoff pose. Both mounting faces lie at Z = 0.
        The shoulder, elbow and wrist pitch angles are 40, 100 and 40 degrees. -->
   <keyframe>
     <key name="both_down" qpos="0 0 0  1 0 0 0
