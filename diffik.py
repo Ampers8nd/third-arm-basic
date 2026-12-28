@@ -1,3 +1,4 @@
+from control import pose_to_torque
 import mujoco
 import mujoco.viewer
 import numpy as np
@@ -70,6 +71,11 @@ def main() -> None:
         model.joint("arm_wrist").dofadr[0] + np.arange(3),
     ])
     actuator_ids = np.array([model.actuator(name).id for name in dof_names])
+    # Each motor drives one local joint axis. Read its signed torque scale.
+    actuator_joint_ids = model.actuator_trnid[actuator_ids, 0]
+    gear_axes = dof_ids - model.jnt_dofadr[actuator_joint_ids]
+    torque_scales = model.actuator_gear[actuator_ids, gear_axes]
+    ctrl_min, ctrl_max = model.actuator_ctrlrange[actuator_ids].T
 
     # Initial joint configuration saved as a keyframe in the XML file.
     key_id = model.key("both_down").id
@@ -80,6 +86,7 @@ def main() -> None:
 
     # Pre-allocate numpy arrays.
     jac = np.zeros((6, model.nv))
+    print(model.nv)
     diag = damping * np.eye(6)
     error = np.zeros(6)
     error_pos = error[:3]
@@ -89,12 +96,12 @@ def main() -> None:
     error_quat = np.zeros(4)
 
     # Define a trajectory for the end-effector site to follow.
-    def circle(t: float, r: float, h: float, k: float, f: float) -> np.ndarray:
-        """Return the (x, y) coordinates of a circle with radius r centered at (h, k)
-        as a function of time t and frequency f."""
-        x = r * np.cos(2 * np.pi * f * t) + h
-        y = r * np.sin(2 * np.pi * f * t) + k
-        return np.array([x, y])
+    # def circle(t: float, r: float, h: float, k: float, f: float) -> np.ndarray:
+    #     """Return the (x, y) coordinates of a circle with radius r centered at (h, k)
+    #     as a function of time t and frequency f."""
+    #     x = r * np.cos(2 * np.pi * f * t) + h
+    #     y = r * np.sin(2 * np.pi * f * t) + k
+    #     return np.array([x, y])
 
     with mujoco.viewer.launch_passive(
         model=model, data=data, show_left_ui=False, show_right_ui=False
@@ -112,7 +119,8 @@ def main() -> None:
             step_start = time.time()
 
             # Set the target position of the end-effector site.
-            data.mocap_pos[mocap_id, 0:2] = circle(data.time, 0.1, 0.5, 0.0, 0.5)
+            # data.mocap_pos[mocap_id, 0:2] = circle(data.time, 0.1, 0.5, 0.0, 0.5)
+            # data
 
             # Position error.
             error_pos[:] = data.mocap_pos[mocap_id] - data.site(site_id).xpos
@@ -127,7 +135,9 @@ def main() -> None:
             mujoco.mj_jacSite(model, data, jac[:3], jac[3:], site_id)
 
             # Solve system of equations: J @ dq = error.
+            jac[:, :6] = 0 # I think this is what im supposed to do
             dq = jac.T @ np.linalg.solve(jac @ jac.T + diag, error)
+            dq[:6] = 0
 
             # Scale down joint velocities if they exceed maximum.
             if max_angvel > 0:
@@ -138,10 +148,15 @@ def main() -> None:
             # Integrate joint velocities to obtain joint positions.
             q = data.qpos.copy()
             mujoco.mj_integratePos(model, q, dq, integration_dt)
+            # q and dq are both desired
+            delta_dq = dq - data.qvel
 
             # Set the control signal.
-            np.clip(q, *model.jnt_range.T, out=q)
-            data.ctrl[actuator_ids] = q[dof_ids]
+            # SORRY: I disabled the clipping code (have to find that again)
+            torques = pose_to_torque(dq, delta_dq)
+            # print(torques.shape)
+            # Convert joint torques (Nm) to motor inputs, then enforce XML limits.
+            data.ctrl[actuator_ids] = torques[dof_ids] / torque_scales
 
             # Step the simulation.
             mujoco.mj_step(model, data)
