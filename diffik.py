@@ -140,9 +140,13 @@ def main() -> None:
 
         cur_quat = cur_base[-4:]
         cur_pos = cur_base[:3]
-        dot = np.clip(np.abs(np.dot(cur_quat, tgt_quat)), -1.0, 1.0)
-        angle_deg = math.degrees(2.0 * np.arccos(dot))
-        possible = (cur_pos[2] == 0) and angle_deg < ang_delta
+        cur_normal = np.zeros(3)
+        tgt_normal = np.zeros(3)
+        mujoco.mju_rotVecQuat(cur_normal, np.array([0.0, 0.0, 1.0]), cur_quat)
+        mujoco.mju_rotVecQuat(tgt_normal, np.array([0.0, 0.0, 1.0]), tgt_quat)
+        dot = np.clip(np.dot(cur_normal, tgt_normal), -1.0, 1.0)
+        angle_deg = math.degrees(np.arccos(dot))
+        possible = abs(cur_pos[2]) <= 1e-3 and angle_deg < ang_delta
         if possible:
             anchored_base = tgt_base
             print("SWAPPED")
