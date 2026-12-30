@@ -1,4 +1,5 @@
 from control import pose_to_torque
+import math
 import mujoco
 import mujoco.viewer
 import numpy as np
@@ -53,6 +54,10 @@ def main() -> None:
     if gravity_compensation:
         model.body_gravcomp[body_ids] = 1.0
 
+    # We do gravity compensation here, but the controller in control doesnt actually do that?
+    # So what does this do?
+    # For the record whatever I did was probably right.
+
     # Get the dof and actuator ids for the joints we wish to control.
     # This needs to segregated for both joint and dofs
     dof_names = [
@@ -86,7 +91,7 @@ def main() -> None:
 
     # Pre-allocate numpy arrays.
     jac = np.zeros((6, model.nv))
-    print(model.nv)
+    # print(model.nv)
     diag = damping * np.eye(6)
     error = np.zeros(6)
     error_pos = error[:3]
@@ -103,8 +108,56 @@ def main() -> None:
     #     y = r * np.sin(2 * np.pi * f * t) + k
     #     return np.array([x, y])
 
+    anchored_base = 1 # 1 for A, 2 for B
+    try_swap = False
+
+    def key_callback(keycode):
+        # Example: Apply control input on 'W' key
+        nonlocal try_swap
+        if keycode == ord('7'):
+            # wait my code implicitly assumes a single button controls the swapping.
+            try_swap = True
+    
+    def swap_base(a_pose: np.ndarray, b_pose: np.ndarray):
+        # a_pose and b_pose both contain position and orientation data
+        print("ATTEMPTING SWAP")
+        nonlocal try_swap
+        nonlocal anchored_base
+        tgt_base = None 
+        # check tgt_base for validity, otherwise bounce back (don't change)
+        a_tgt_quat = np.array([1, 0, 0, 0])
+        b_tgt_quat = np.array([0, 0, 1, 0])
+        ang_delta = 15 # max angular error before swap is unfeasible 
+        match anchored_base:
+            case 1:
+                tgt_base = 2
+                cur_base = b_pose
+                tgt_quat = b_tgt_quat
+            case 2:
+                tgt_base = 1
+                cur_base = a_pose
+                tgt_quat = a_tgt_quat
+
+        cur_quat = cur_base[-4:]
+        cur_pos = cur_base[:3]
+        dot = np.clip(np.abs(np.dot(cur_quat, tgt_quat)), -1.0, 1.0)
+        angle_deg = math.degrees(2.0 * np.arccos(dot))
+        possible = (cur_pos[2] == 0) and angle_deg < ang_delta
+        if possible:
+            anchored_base = tgt_base
+            print("SWAPPED")
+        else:
+            print("CURRENT BASE CANNOT BE SWAPPED")
+            print(cur_pos[2])
+            print(angle_deg)
+
+
+        try_swap = False
+            
+    
+
     with mujoco.viewer.launch_passive(
-        model=model, data=data, show_left_ui=False, show_right_ui=False
+        model=model, data=data, key_callback=key_callback, show_left_ui=False, show_right_ui=False
     ) as viewer:
         # Reset the simulation to the initial keyframe.
         mujoco.mj_resetDataKeyframe(model, data, key_id)
@@ -135,9 +188,14 @@ def main() -> None:
             mujoco.mj_jacSite(model, data, jac[:3], jac[3:], site_id)
 
             # Solve system of equations: J @ dq = error.
-            jac[:, :6] = 0 # I think this is what im supposed to do
-            dq = jac.T @ np.linalg.solve(jac @ jac.T + diag, error)
-            dq[:6] = 0
+            if anchored_base == 1:
+                jac[:, :6] = 0 # Set to 0 to make base A is anchored
+                dq = jac.T @ np.linalg.solve(jac @ jac.T + diag, error)
+                dq[:6] = 0
+            else:
+                jac[:, -6:] = 0 # Set to 0 to make base B anchored
+                dq = jac.T @ np.linalg.solve(jac @ jac.T + diag, error)
+                dq[-6:] = 0
 
             # Scale down joint velocities if they exceed maximum.
             if max_angvel > 0:
@@ -160,6 +218,19 @@ def main() -> None:
 
             # Step the simulation.
             mujoco.mj_step(model, data)
+
+            # i lowk don't know where this should go so im gonna put it here.
+            # Swap base (if necessary)
+            if try_swap:
+                a_pos = data.site("face_a").xpos
+                b_pos = data.site("arm_tool").xpos
+                quat_a = np.zeros(4)
+                quat_b = np.zeros(4)
+                mujoco.mju_mat2Quat(quat_a, data.site("face_a").xmat)
+                mujoco.mju_mat2Quat(quat_b, data.site("arm_tool").xmat)
+                a_pose = np.concat((a_pos, quat_a))
+                b_pose = np.concat((b_pos, quat_b))
+                swap_base(a_pose, b_pose)
 
             viewer.sync()
             time_until_next_step = dt - (time.time() - step_start)
