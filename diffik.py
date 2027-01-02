@@ -166,12 +166,12 @@ def main() -> None:
         possible = abs(cur_pos[2]) <= 1e-3 and angle_deg < ang_delta
         if possible:
             anchored_base = tgt_base
-            data.eq_active[hold_tgt] = 1
-            data.eq_active[release_tgt] = 0
-            site_id = new_site_id
             controls_resume_at = data.time + 0.5
             data.ctrl[actuator_ids] = 0.0
             # Start the target at the released base's mounting-face pose.
+            data.eq_active[hold_tgt] = 1
+            data.eq_active[release_tgt] = 0
+            site_id = new_site_id
             data.mocap_pos[mocap_id] = data.site(site_id).xpos
             mujoco.mju_mat2Quat(
                 data.mocap_quat[mocap_id], data.site(site_id).xmat
