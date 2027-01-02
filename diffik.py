@@ -32,6 +32,10 @@ def main() -> None:
     model = mujoco.MjModel.from_xml_path("very-basic-arm/scene.xml")
     data = mujoco.MjData(model)
 
+    # Base welds
+    hold_a = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_EQUALITY, "hold_a")
+    hold_b = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_EQUALITY, "hold_b")
+
     # Override the simulation timestep.
     model.opt.timestep = dt
 
@@ -110,6 +114,7 @@ def main() -> None:
 
     anchored_base = 1 # 1 for A, 2 for B
     try_swap = False
+    controls_resume_at = 0.0
 
     def key_callback(keycode):
         # Example: Apply control input on 'W' key
@@ -123,20 +128,32 @@ def main() -> None:
         print("ATTEMPTING SWAP")
         nonlocal try_swap
         nonlocal anchored_base
+        nonlocal site_id
+        nonlocal controls_resume_at
         tgt_base = None 
         # check tgt_base for validity, otherwise bounce back (don't change)
         a_tgt_quat = np.array([1, 0, 0, 0])
         b_tgt_quat = np.array([0, 0, 1, 0])
         ang_delta = 15 # max angular error before swap is unfeasible 
+        # Maybe make this cleaner, idk
+        hold_tgt = None
+        release_tgt = None
+        new_site_id = None
         match anchored_base:
             case 1:
                 tgt_base = 2
                 cur_base = b_pose
                 tgt_quat = b_tgt_quat
+                hold_tgt = hold_b
+                release_tgt = hold_a
+                new_site_id = model.site("face_a").id
             case 2:
                 tgt_base = 1
                 cur_base = a_pose
                 tgt_quat = a_tgt_quat
+                hold_tgt = hold_a
+                release_tgt = hold_b
+                new_site_id = model.site("arm_tool").id
 
         cur_quat = cur_base[-4:]
         cur_pos = cur_base[:3]
@@ -149,6 +166,16 @@ def main() -> None:
         possible = abs(cur_pos[2]) <= 1e-3 and angle_deg < ang_delta
         if possible:
             anchored_base = tgt_base
+            data.eq_active[hold_tgt] = 1
+            data.eq_active[release_tgt] = 0
+            site_id = new_site_id
+            controls_resume_at = data.time + 0.5
+            data.ctrl[actuator_ids] = 0.0
+            # Start the target at the released base's mounting-face pose.
+            data.mocap_pos[mocap_id] = data.site(site_id).xpos
+            mujoco.mju_mat2Quat(
+                data.mocap_quat[mocap_id], data.site(site_id).xmat
+            )
             print("SWAPPED")
         else:
             print("CURRENT BASE CANNOT BE SWAPPED")
@@ -197,9 +224,22 @@ def main() -> None:
                 dq = jac.T @ np.linalg.solve(jac @ jac.T + diag, error)
                 dq[:6] = 0
             else:
-                jac[:, -6:] = 0 # Set to 0 to make base B anchored
-                dq = jac.T @ np.linalg.solve(jac @ jac.T + diag, error)
-                dq[-6:] = 0
+                # Allow only velocities that leave base B's mounting face stationary.
+                anchor_jac = np.zeros((6, model.nv))
+                mujoco.mj_jacSite(
+                    model, data, anchor_jac[:3], anchor_jac[3:],
+                    model.site("arm_tool").id,
+                )
+                _, singular_values, vh = np.linalg.svd(anchor_jac, full_matrices=True)
+                tolerance = np.finfo(float).eps * max(anchor_jac.shape) * singular_values[0]
+                rank = np.count_nonzero(singular_values > tolerance)
+                nullspace = vh[rank:].T
+
+                # Track base A within that allowed motion, keeping J_B @ dq = 0.
+                reduced_jac = jac @ nullspace
+                dq = nullspace @ reduced_jac.T @ np.linalg.solve(
+                    reduced_jac @ reduced_jac.T + diag, error
+                )
 
             # Scale down joint velocities if they exceed maximum.
             if max_angvel > 0:
@@ -211,14 +251,19 @@ def main() -> None:
             q = data.qpos.copy()
             mujoco.mj_integratePos(model, q, dq, integration_dt)
             # q and dq are both desired
+            delta_q = np.zeros(model.nv) # separate dq that IS ONLY PASSED INTO THE CONTROLLER
+            mujoco.mj_differentiatePos(model, delta_q, integration_dt, data.qpos, q)
             delta_dq = dq - data.qvel
 
             # Set the control signal.
             # SORRY: I disabled the clipping code (have to find that again)
-            torques = pose_to_torque(dq, delta_dq)
+            torques = pose_to_torque(delta_q, delta_dq)
             # print(torques.shape)
             # Convert joint torques (Nm) to motor inputs, then enforce XML limits.
-            data.ctrl[actuator_ids] = torques[dof_ids] / torque_scales
+            if data.time < controls_resume_at:
+                data.ctrl[actuator_ids] = 0.0
+            else:
+                data.ctrl[actuator_ids] = torques[dof_ids] / torque_scales
 
             # Step the simulation.
             mujoco.mj_step(model, data)
